@@ -1,0 +1,118 @@
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: metrics-worker
+  namespace: metrics
+  labels:
+    app: metrics-worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: metrics-worker
+  template:
+    metadata:
+      labels:
+        app: metrics-worker
+    spec:
+      imagePullSecrets:
+        - name: gitlab-registry
+      containers:
+        - name: metrics-worker
+          image: registry.gitlab.com/munkfeister/homelab/sccmlab/metrics-worker:v1.3
+          imagePullPolicy: IfNotPresent
+
+          ports:
+            - name: metrics
+              containerPort: 8000
+              protocol: TCP
+
+          env:
+            - name: RABBITMQ_HOST
+              value: rabbitmq
+
+            - name: RABBITMQ_PORT
+              value: "5672"
+
+            - name: RABBITMQ_USER
+              valueFrom:
+                secretKeyRef:
+                  name: rabbitmq-credentials
+                  key: username
+
+            - name: RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: rabbitmq-credentials
+                  key: password
+
+            - name: RABBITMQ_QUEUE
+              value: metrics
+
+            - name: RABBITMQ_DLQ
+              value: metrics.dlq
+
+            - name: RABBITMQ_VHOST
+              value: "/"
+
+            - name: RABBITMQ_PREFETCH
+              value: "10"
+
+            - name: PROCESSOR_TYPE
+              value: prometheus
+
+            - name: PROMETHEUS_PORT
+              value: "8000"
+
+            - name: LOG_LEVEL
+              value: INFO
+
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            initialDelaySeconds: 15
+            periodSeconds: 20
+
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: metrics
+            initialDelaySeconds: 5
+            periodSeconds: 10
+
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: metrics-worker
+  namespace: metrics
+  labels:
+    app: metrics-worker
+spec:
+  type: ClusterIP
+  selector:
+    app: metrics-worker
+  ports:
+    - name: metrics
+      port: 8000
+      targetPort: metrics
+      protocol: TCP
